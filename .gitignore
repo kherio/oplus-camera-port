@@ -1,0 +1,13 @@
+# Firmware y binarios propietarios: nunca al repo
+ext/
+*.apk
+*.jar
+*.so
+*.zip
+*.img
+*.config
+oplus_camera_algo_switch_config*
+__pycache__/
+*.pyc
+build/
+logs/
