@@ -24,3 +24,28 @@ SIGSEGV en hilos nativos del APS tras la captura Live. Sin backtrace; causa sin 
 
 ## Retrato
 HAL `configure_streams -38` en la cámara 5.
+
+## Zoom 50x — causa real del tope de 30x (resuelto)
+`MaxDigitalZoom` (línea 53) = 10.0 y la tele ~3x daban 30x. Con `MaxDigitalZoom = 17.0` (más `ZoomValueList`, `custom.video.zoom.range`,
+`[InsensorZoom] PreviewRange`, `scaleThresholdRatioRange` y `Range[2]` a 50) el zoom llega a 50x. `scripts/apply_hw_zoom.sh` lo aplica.
+
+## Calidad con zoom alto
+`ai_sr` (superresolución IA) necesita `libODNN.so` (referenciada en `libAlgoProcess.so` y en los file_contexts de SELinux),
+pero NO está en ninguna partición de CPH2449 16.0.5.1301 (ni vendor, ni odm, ni system_ext). Sin ella `ai_sr` cuelga el HAL.
+A más de 30x solo hay ampliación digital (`yuvsr` + `upscale`).
+
+## Retrato trasero (aparcado) — lo que se sabe
+1. Original: la app pide modo de operación `0x8010` (dual) y el caso `portrait_bokeh_case` (3 `capture_yuv` físicos: main/wide/tele).
+   El HAL contesta `configure_streams -38`.
+2. `camera_unit_config` con `portrait_bokeh_case = sat_photo_case` (P1): el HAL acepta la sesión con 0x8010, elige la pipeline
+   `MultiCameraRealtime1` y el sensor no arranca (`CSL StreamOn error 9`, sin `CAM_START_DEV`; IFE `[12 pix]` en vez de `[15 pix]`).
+3. Además `feature_operation_mode.portrait_mode.portrait_body_type` half/full_body = `8001` (P2): pipeline de una cámara, el HAL
+   configura bien.
+4. Preview congelado (`APS_MISS_FRAME`, cola de imágenes llena): el APS espera 2 flujos. Causas:
+   - `mode_cameraType_sensor_number.portrait_mode.rear_sat` = "2" → ponerlo a "1" (P3) (foto normal usa 1 preview + 1 captura).
+   - `aps_preview_configs`/`aps_capture_configs` de `portrait` id 0: `camera_num 2`, `preview_rtb`, `aps_algo_bokeh=1`
+     → `tools/make_portrait_config.py` los sustituye por las entidades de `common` id 0.
+5. Con 1-4 el preview de retrato funciona y la app dispara (8 RAW 4096x3072 llegan), pero el APS no completa la captura
+   (`Hal_captureFail`, luego `cancelRequest -38` y la app cierra la sesión). No hay tombstone. El log del APS (`APS_ALOG`) está
+   desactivado (no puede abrir `/data/vendor/cam_alog_*`), así que no se sabe por qué. Pendiente: activar APS_ALOG o hacer que
+   la captura de retrato use el flujo `single_portrait` (el de la cámara frontal).
