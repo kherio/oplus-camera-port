@@ -1,45 +1,77 @@
 # oplus-camera-port
 
-Módulo KernelSU/ReSukiSU (Hybrid Mount) que porta la cámara original de OnePlus
-(`com.oplus.camera`, firmware CPH2449 / OxygenOS 16.0.5.1301) a un OnePlus 11 (OP594DL1)
-con crDroid/AlphaDroid (Android 17).
+KernelSU / ReSukiSU module (Hybrid Mount compatible) that ports the stock OnePlus camera
+(`com.oplus.camera`, firmware CPH2449 / OxygenOS 16.0.5.1301) to a OnePlus 11 (OP594DL1)
+running crDroid / AlphaDroid (Android 17).
 
-**Este repo no contiene firmware, APKs ni librerías de OnePlus.** Solo las herramientas
-y los parches; los ficheros propietarios los extraes tú de tu propio firmware.
+**This repo does not contain any OnePlus firmware, APKs or libraries.** It only ships the tools
+and the patches; you extract the proprietary files from your own firmware.
 
-## Estado
-| Función | Estado |
+## Status
+| Feature | Status |
 |---|---|
-| Foto trasera/frontal, vídeo, modo pro, flash | OK |
-| Zoom hasta 50x (foto y vídeo) | OK |
-| Foto en vivo (Live Photo) | Falla (SIGSEGV nativo en el APS) |
-| Cámara lenta (240 fps) | OK, requiere el módulo LSPosed `oplus-camera-hfr-hook` |
-| Retrato | Pendiente (HAL `configure_streams -38` en cámara 5) |
-| Modo noche | Pendiente |
+| Rear/front photo, video (8K 24, 4K 30/60, 1080p 30/60), pro mode, flash, AI mode | Works |
+| Zoom up to 70x | Works (tested in photo mode) |
+| Slow motion | Works with the companion LSPosed module [oplus-camera-hfr-hook](https://github.com/kherio/oplus-camera-hfr-hook) |
+| Super-steady video (ultra stabilization) | Works from 0.6x up to 2x (needs the patched APK + the hook module), see below |
+| Live Photo | Broken (native SIGSEGV in the APS) |
+| Portrait | Pending (HAL `configure_streams -38` on camera 5) |
+| Night mode | Tried, dropped (the app freezes) |
 
-## Herramientas (`tools/`)
-- `build_module.sh` — monta el zip del módulo desde el firmware extraído.
-- `patch_apk.py` / `dex_rename.py` — parches al dex de la APK (`--max-zoom N` fija el tope de la app).
-- `patch_sdk.py` — experimento sobre `com.oplus.camera.unit.sdk.jar` (cámara lenta; no necesario, vale el hook de LSPosed).
-- `oplus_cfg_decode.py`, `make_algo_config.py` — descifra/cifra `oplus_camera_algo_switch_config`
-  emulando `libOplusSecurity.so` (necesita `pip install unicorn`).
-- `find_refs.py`, `dump_method.py` — búsqueda y volcado de métodos en dex.
-- `scripts/apply_hw_zoom.sh` — sube el zoom máximo en tu `CameraHWConfiguration.config`.
+## Tools (`tools/`)
+- `build_module.sh` - builds the module zip from the extracted firmware.
+- `patch_apk.py` / `dex_rename.py` - dex patches for the APK (`--max-zoom N` sets the app's zoom cap).
+- `force_true.py` - patches boolean/float getters in the APK, e.g. `'Lm5/e;->c()Z'` (allow zoom with super-steady
+  video) or `'Lcls;->m()F=float:50.0'`; re-signs with the same key as `patch_apk.py`.
+- `patch_sdk.py` - experiment on `com.oplus.camera.unit.sdk.jar` (slow motion; not needed).
+- `oplus_cfg_decode.py`, `make_algo_config.py`, `make_tele_range.py` - decrypt/encrypt the `oplus_camera_*_config`
+  files by emulating `libOplusSecurity.so` (needs `pip install unicorn`).
+- `find_refs.py`, `dump_method.py` - search and dump methods in dex.
+- `scripts/apply_hw_zoom.sh` - sets the maximum zoom in your `CameraHWConfiguration.config`.
 
-## Zoom 50x en resumen
-Hay que cambiar cuatro sitios, y los tres primeros no bastan solos:
-1. APK: `patch_apk.py ... --max-zoom 50` (tope de la app).
-2. `CameraHWConfiguration.config`: `ZoomValueList` (línea 635) y `custom.video.zoom.range` (637).
-3. Mismo fichero: `[InsensorZoom]`, `scaleThresholdRatioRange` y `Range[2]` a 50.x.
-4. Mismo fichero: **`MaxDigitalZoom`** (línea 53) = zoom_max / ~3 (tele 3x), p. ej. 17.0. Este era el tope real de 30x.
-Después hay que borrar `shared_prefs/com.oplus.ocs.camera.camera_characteristics_cache.xml` de la app.
-Ver `scripts/apply_hw_zoom.sh`.
+## Zoom in a nutshell
+Several places have to agree, and the first ones alone are not enough:
+1. APK: `patch_apk.py ... --max-zoom N` (the app's cap).
+2. `CameraHWConfiguration.config`: `ZoomValueList` and `custom.video.zoom.range`.
+3. Same file: `[InsensorZoom] PreviewRange`, `scaleThresholdRatioRange` and `Range[2]` to `N.1`.
+4. Same file: **`MaxDigitalZoom` = N**. The HAL exports it as `android.scaler.availableMaxDigitalZoom` and as
+   the `zoomRatioRange`, and cameraserver clamps every `zoomRatio` to it. With 34 the image stopped at ~34x
+   although the app asked for 50.
+5. Delete `shared_prefs/com.oplus.ocs.camera.camera_characteristics_cache.xml` of the app.
 
-## Uso rápido
+Verify on the phone:
 ```
-./tools/patch_apk.py OplusCamera.apk OplusCamera_zoom50.apk --shim oplus-framework-oos16.jar --max-zoom 50
-./scripts/apply_hw_zoom.sh CameraHWConfiguration.config cfg50.config 50
+dumpsys media.camera | grep -A1 "android.scaler.availableMaxDigitalZoom (d0004)" | grep "\["
+dumpsys media.camera | grep -A1 "android.control.zoomRatioRange (1002e)" | grep "\["
+```
+`scripts/apply_hw_zoom.sh` applies steps 2-4.
+
+## Super-steady video up to 2x
+The stock app only offers 0.6x/1x with super-steady video (mode `0x8028`, 1080p 60 fps, single camera).
+To use it up to 2x:
+- APK: `force_true.py ... 'Lm5/e;->c()Z'` (`func_sat_tele_suit_with_super_eis`).
+- The companion hook module forces the pinch gesture on (`jg.b2.h()`) and caps the zoom bar at 2x.
+
+It does not go beyond 2x: above that the request still carries `zoomRatio = 1.0`, the mode is limited to the
+main camera's in-sensor crop and has no lens to switch to. Adding the tele camera to the mode's camera mask
+(`[EISTypeMatching]`, `0x0005` -> `0x000D`) did not change that.
+
+## Known pitfalls
+- **Camera shows a generic name/icon, or does not open after the package was re-registered.** KernelSU's
+  "kernel umount" hides module mounts from apps, so Settings/SystemUI/the camera see a 0-byte placeholder instead
+  of the APK. The module runs `ksud feature set kernel_umount 0` in `post-fs-data.sh` on every boot
+  (`ksud feature save` alone did not survive reboots). Per-app alternative: turn off "Umount modules" for
+  `com.oplus.camera`, Settings, SystemUI and your launcher.
+- Camera config files are bind-mounted from `payload/` by `post-fs-data.sh` (the installer drops `system/odm/etc`).
+  To change one live, write into the module copy with `cat new > file` (keeps the inode), then restart
+  `vendor.qti.camera.provider-service_64`.
+
+## Quick start
+```
+./tools/patch_apk.py OplusCamera.apk OplusCamera_zoom70.apk --shim oplus-framework-oos16.jar --max-zoom 70
+./scripts/apply_hw_zoom.sh CameraHWConfiguration.config cfg70.config 70
 ./tools/build_module.sh ~/ext --device-libs device_libs.txt --auto-deps \
-    --apk OplusCamera_zoom50.apk --odm-config algo_switch_config --odm-camera cfg50.config
+    --apk OplusCamera_zoom70.apk --odm-config algo_switch_config --odm-camera cfg70.config
 ```
-Más detalles en `docs/NOTAS.md`.
+Class and method names in the patches are obfuscated and only valid for the camera app of
+OxygenOS 16.0.5.1301. More details (in Spanish) in `docs/NOTAS.md`.
