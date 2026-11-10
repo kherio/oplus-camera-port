@@ -13,14 +13,14 @@ y los parches; los ficheros propietarios los extraes tú de tu propio firmware.
 | Foto trasera/frontal, vídeo, modo pro, flash | OK |
 | Zoom hasta 50x (foto y vídeo) | OK |
 | Foto en vivo (Live Photo) | Falla (SIGSEGV nativo en el APS) |
-| Cámara lenta | Falla (el framework rechaza la sesión high-speed con superficie formato 35) |
+| Cámara lenta (240 fps) | OK, requiere el módulo LSPosed `oplus-camera-hfr-hook` |
 | Retrato | Pendiente (HAL `configure_streams -38` en cámara 5) |
 | Modo noche | Pendiente |
 
 ## Herramientas (`tools/`)
 - `build_module.sh` — monta el zip del módulo desde el firmware extraído.
 - `patch_apk.py` / `dex_rename.py` — parches al dex de la APK (`--max-zoom N` fija el tope de la app).
-- `patch_sdk.py` — experimento sobre `com.oplus.camera.unit.sdk.jar` (cámara lenta; no necesario).
+- `patch_sdk.py` — experimento sobre `com.oplus.camera.unit.sdk.jar` (cámara lenta; no necesario, vale el hook de LSPosed).
 - `oplus_cfg_decode.py`, `make_algo_config.py` — descifra/cifra `oplus_camera_algo_switch_config`
   emulando `libOplusSecurity.so` (necesita `pip install unicorn`).
 - `find_refs.py`, `dump_method.py` — búsqueda y volcado de métodos en dex.

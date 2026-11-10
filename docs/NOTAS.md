@@ -14,10 +14,12 @@ el HAL (falta `libODNN.so`); `ice_ainr` + `merge_hdr` son estables. Config usada
 - La app cachea las características en `shared_prefs/com.oplus.ocs.camera.camera_characteristics_cache.xml`:
   borrarla tras cambiar rangos.
 
-## Cámara lenta
-La app crea una sesión constrained-high-speed (modo 1, 240 fps) con superficie ImageReader formato 35;
-AOSP `SurfaceUtils.checkHighSpeedSurfaceFormat` la rechaza. Hace falta un bypass a nivel de framework
-(p. ej. hook LSPosed de esa comprobación acotado a `com.oplus.camera`).
+## Cámara lenta (resuelta)
+La app crea una sesión constrained-high-speed (modo 1, 240 fps) con una superficie ImageReader YUV formato 35.
+AOSP la rechaza en `SurfaceUtils.checkHighSpeedSurfaceFormat` y, después, en `checkConstrainedHighSpeedSurfaces`
+(línea 310: "neither preview nor hardware video encoding surface"). Solución: módulo LSPosed
+`kherio/oplus-camera-hfr-hook`, que anula ambas comprobaciones solo dentro de `com.oplus.camera`.
+Con eso la sesión se crea y graba bien (el aviso de cameraserver "DataSpace override not allowed for format 0x23" es inocuo).
 
 ## Live Photo
 SIGSEGV en hilos nativos del APS tras la captura Live. Sin backtrace; causa sin confirmar.
