@@ -9,7 +9,7 @@ el HAL (falta `libODNN.so`); `ice_ainr` + `merge_hdr` son estables. Config usada
 
 ## Zoom
 - `CameraHWConfiguration.config` líneas 635/636/637: `ZoomValueList`, `custom.video.60fps.zoom.range`, `custom.video.zoom.range`.
-- `MaxDigitalZoom` (línea 53) × zoom de la tele (~3x) = tope real. Con 10.0 el máximo era 30x; con 17.0 llega a 50x.
+- `MaxDigitalZoom` (línea 53): el HAL recorta `zoomRatio` a este valor y el zoom real es ≈ MaxDigitalZoom × 1.4167 (medido con `digital.zoom.ratio` del volcado: 17 → 8.03 (~24x), 34 → 16.05 (~48x)). Para 50x hace falta ≥ 36.
 - `dumpsys media.camera` seguirá mostrando `zoomRatioRange` 10x: lo declara el HAL; el zoom superior lo hace la app/APS.
 - La app cachea las características en `shared_prefs/com.oplus.ocs.camera.camera_characteristics_cache.xml`:
   borrarla tras cambiar rangos.
@@ -49,3 +49,13 @@ A más de 30x solo hay ampliación digital (`yuvsr` + `upscale`).
    (`Hal_captureFail`, luego `cancelRequest -38` y la app cierra la sesión). No hay tombstone. El log del APS (`APS_ALOG`) está
    desactivado (no puede abrir `/data/vendor/cam_alog_*`), así que no se sabe por qué. Pendiente: activar APS_ALOG o hacer que
    la captura de retrato use el flujo `single_portrait` (el de la cámara frontal).
+
+## Zoom: dónde estaba el tope real (nov 2026)
+- El HAL recorta `android.control.zoomRatio` al valor de `MaxDigitalZoom` (línea 53 de `CameraHWConfiguration.config`).
+  Medido con `dumpsys media.camera` (`com.oplus.digital.zoom.ratio` del último frame): 17 → 8.03 (~24x reales),
+  34 → 16.05 (~48x). Zoom real ≈ MaxDigitalZoom × 1.4167 (con la tele ×3). Para 50x hace falta ≥ 36.
+- La app sí envía 50.0 (`OCAM_ZoomUIManager: changeZoom`); la petición llega al HAL con 50.0 y el resultado vuelve recortado.
+- `com.oplus.sat.tele.zoom.range` = `2.0,20.0` en `oplus_camera_aps_config` y `oplus_camera_config` (cifrados). Se subió a 60 con
+  `tools/make_tele_range.py`; por sí solo no cambió el tope, pero se deja coherente.
+- A 50x la imagen es un recorte de ~1/64 del fotograma de la tele: el grano/borrosidad es físico, no de la tabla de algoritmos.
+- Apagar `upscale` en la tabla de algoritmos NO fue la causa del tope (se probó); `yuvsr` apagado (`algo_H1b`) es inocuo para el zoom.
