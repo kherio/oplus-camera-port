@@ -62,6 +62,16 @@ main camera's in-sensor crop and has no lens to switch to. Adding the tele camer
   of the APK. The module runs `ksud feature set kernel_umount 0` in `post-fs-data.sh` on every boot
   (`ksud feature save` alone did not survive reboots). Per-app alternative: turn off "Umount modules" for
   `com.oplus.camera`, Settings, SystemUI and your launcher.
+- **Camera is not installed at all after flashing the zip (`pm list packages com.oplus.camera` is empty).** Seen with
+  `ksud` 1.8.2: the installer moves `system/odm`, `system/product` and `system/system_ext` to the module root and
+  leaves symlinks in `system/`, and the built-in mounter then mounts nothing. `post-fs-data.sh` now puts the
+  directories back into `system/` before the mount. If you hit this with an older module version, run once in a
+  root shell: `cd /data/adb/modules/oplus_camera_port && rm system/odm system/product system/system_ext &&
+  mv odm product system_ext system/` and reboot.
+- **Zygisk Next ("Denylist Policy: Unmount Only") can also hide the module from apps.** Check with
+  `adb shell su -c "ls -l /proc/$(pidof com.android.systemui)/root/product/app/OplusCamera"`: the APK must show its
+  real size, not 0 bytes. If it is 0, turn off "Umount modules" in the ReSukiSU app profile for
+  `com.oplus.camera`, your launcher, SystemUI and Settings.
 - Camera config files are bind-mounted from `payload/` by `post-fs-data.sh` (the installer drops `system/odm/etc`).
   To change one live, write into the module copy with `cat new > file` (keeps the inode), then restart
   `vendor.qti.camera.provider-service_64`.
