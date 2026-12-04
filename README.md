@@ -1,6 +1,6 @@
 # oplus-camera-port
 
-KernelSU / ReSukiSU module (Hybrid Mount compatible) that ports the stock OnePlus camera
+KernelSU / ReSukiSU / FinaSU module (Hybrid Mount compatible) that ports the stock OnePlus camera
 (`com.oplus.camera`, firmware CPH2449 / OxygenOS 16.0.5.1301) to a OnePlus 11 (OP594DL1)
 running crDroid / AlphaDroid (Android 17).
 
@@ -71,7 +71,7 @@ main camera's in-sensor crop and has no lens to switch to. Adding the tele camer
 - **Zygisk Next ("Denylist Policy: Unmount Only") hides the module from third-party apps, including your launcher.**
   The camera itself opens and saves photos, but the launcher shows the generic robot icon and the class name
   `com.oplus.camera.Camera`, because it sees a 0-byte placeholder instead of the APK. This is a one-time manual step
-  (`ksud` 1.8.2 has no command to set per-app umount): in the ReSukiSU app, open your launcher's profile and turn
+  (`ksud` 1.8.2 has no command to set per-app umount): in your root manager app (FinaSU / ReSukiSU), open your launcher's profile and turn
   off **Umount modules**, then force-stop the launcher. Do the same for SystemUI and Settings if their icon is
   wrong. Check with `adb shell su -c "ls -l /proc/$(pidof PACKAGE)/root/product/app/OplusCamera"` (CMD), replacing
   `PACKAGE` with the launcher package (e.g. `com.teslacoilsw.launcher`): the APK must show 134473924 bytes, not 0.
