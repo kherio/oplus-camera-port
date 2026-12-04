@@ -13,7 +13,7 @@ and the patches; you extract the proprietary files from your own firmware.
 | Rear/front photo, video (8K 24, 4K 30/60, 1080p 30/60), pro mode, flash, AI mode | Works |
 | Zoom up to 70x | Works (tested in photo mode) |
 | Slow motion | Works with the companion LSPosed module [oplus-camera-hfr-hook](https://github.com/kherio/oplus-camera-hfr-hook) |
-| Super-steady video (ultra stabilization) | Works from 0.6x up to 2x (needs the patched APK + the hook module), see below |
+| Super-steady video (ultra stabilization) | Works from 0.6x up to 5x, measured on a OnePlus 11 (needs the patched APK + the hook module), see below |
 | Live Photo | Broken (native SIGSEGV in the APS) |
 | Portrait | Pending (HAL `configure_streams -38` on camera 5) |
 | Macro | Works (needs the runtime-loaded `system_ext` libraries and camera data directories the module now adds) |
@@ -47,15 +47,15 @@ dumpsys media.camera | grep -A1 "android.control.zoomRatioRange (1002e)" | grep 
 ```
 `scripts/apply_hw_zoom.sh` applies steps 2-4.
 
-## Super-steady video up to 2x
+## Super-steady video up to 5x
 The stock app only offers 0.6x/1x with super-steady video (mode `0x8028`, 1080p 60 fps, single camera).
-To use it up to 2x:
+To use it beyond 1x:
 - APK: `force_true.py ... 'Lm5/e;->c()Z'` (`func_sat_tele_suit_with_super_eis`).
-- The companion hook module forces the pinch gesture on (`jg.b2.h()`) and caps the zoom bar at 2x.
+- The companion hook module forces the pinch gesture on (`jg.b2.h()`) and limits the zoom bar (see the hook's README for the current cap).
 
-It does not go beyond 2x: above that the request still carries `zoomRatio = 1.0`, the mode is limited to the
-main camera's in-sensor crop and has no lens to switch to. Adding the tele camera to the mode's camera mask
-(`[EISTypeMatching]`, `0x0005` -> `0x000D`) did not change that.
+Measured on device: stabilization stays active up to 5x. An earlier investigation (before the current
+configs) saw the request keep `zoomRatio = 1.0` above 2x, with the mode limited to the main camera's in-sensor
+crop; the exact reason the 5x range works now has not been traced.
 
 ## Known pitfalls
 - **Camera shows a generic name/icon, or does not open after the package was re-registered.** KernelSU's
