@@ -186,6 +186,21 @@ LOG="$MODDIR/postfs.log"
     done
   done
 
+  # 4) Camera runtime directories (APS alog / vendor RUS) that the stock OPlus init scripts create.
+  for d in /data/vendor/cam_alog /data/vendor/camera_rus; do
+    if [ ! -d "$d" ]; then
+      mkdir -p "$d" && chown camera:camera "$d" && chmod 0777 "$d"
+      chcon --reference=/data/vendor/camera_process "$d" 2>&1
+      echo "created $d"
+    fi
+  done
+  d=/data/system/camera_rus
+  if [ ! -d "$d" ]; then
+    mkdir -p "$d" && chown cameraserver:cameraserver "$d" && chmod 0777 "$d"
+    chcon --reference=/data/system "$d" 2>&1
+    echo "created $d"
+  fi
+
   # 3) Keep KernelSU from unmounting modules for apps (otherwise Settings/SystemUI see an empty APK).
   KSUD=/data/adb/ksud; [ -x "$KSUD" ] || KSUD=ksud
   "$KSUD" feature set kernel_umount 0
@@ -306,6 +321,27 @@ while [ "$i" -lt "${#Q[@]}" ]; do
 done
 echo "   faltantes con copia en el firmware: $nmiss | copiadas al módulo: $ncopy"
 [ -n "$DEVLIBS" ] || echo "   (sin --device-libs no puedo saber qué trae ya tu ROM; ignoradas $nskip no localizadas)"
+
+# Libraries the camera loads at run time (dlopen/JNI), so the DT_NEEDED scan above cannot see them.
+# They live in /system_ext/lib64 of the OxygenOS firmware and are missing on AOSP ROMs; without them
+# some modes (e.g. Macro) do not save the photo.
+RUNTIME_EXT_LIBS="libsuperNight.oplus.so liboplusheifwriter.so libapssuspend-jni.oplus.so
+libAPSClient-cmd-jni-extension.oplus.so libOplusStringJNI-extension.oplus.so
+vendor.oplus.hardware.cameraMDM@1.0.so vendor.oplus.hardware.cameraextension-V1-ndk.so
+vendor.oplus.hardware.sendextcamcmd-V2-ndk.so"
+nrt=0
+for lib in $RUNTIME_EXT_LIBS; do
+  if [ -n "$DEVLIBS" ] && grep -qF "/$lib" "$DEVLIBS"; then
+    echo "   $lib already in your ROM"; continue
+  fi
+  src="$(find "$EXT" -type f -name "$lib" -path '*system_ext/lib64*' 2>/dev/null | head -1)"
+  if [ -n "$src" ]; then
+    put "$src" system/system_ext/lib64 && nrt=$((nrt+1)) && echo "   $lib -> system/system_ext/lib64"
+  else
+    echo "   WARNING: $lib not found in the extracted firmware"
+  fi
+done
+echo "   runtime-loaded system_ext libraries added: $nrt"
 
 echo "== 7. Ficheros del módulo =="
 cat > "$STAGE/module.prop" <<EOF

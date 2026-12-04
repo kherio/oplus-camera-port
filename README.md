@@ -16,7 +16,8 @@ and the patches; you extract the proprietary files from your own firmware.
 | Super-steady video (ultra stabilization) | Works from 0.6x up to 2x (needs the patched APK + the hook module), see below |
 | Live Photo | Broken (native SIGSEGV in the APS) |
 | Portrait | Pending (HAL `configure_streams -38` on camera 5) |
-| Night mode | Tried, dropped (the app freezes) |
+| Macro | Works (needs the runtime-loaded `system_ext` libraries and camera data directories the module now adds) |
+| Night mode | Not working: the shot is taken but the APS finds no `captureAlgoTriggerMode`, nothing is saved and the HAL stalls; enabling more APS algorithms makes normal photos hang or crashes the HAL |
 
 ## Tools (`tools/`)
 - `build_module.sh` - builds the module zip from the extracted firmware.
