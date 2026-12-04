@@ -148,28 +148,65 @@ for f in "${ODMCAM[@]+"${ODMCAM[@]}"}"; do
   [ -f "$f" ] || { echo "No existe $f (--odm-camera)" >&2; exit 1; }
   put "$f" payload/odm_camera && echo "   $(basename "$f") -> payload/odm_camera (se monta sobre /odm/etc/camera)"
 done
-if [ "${#ODMCFG[@]}" -gt 0 ] || [ "${#ODMCAM[@]}" -gt 0 ]; then
+# Always generated: it also repairs the module layout (see section 1 of the script).
+{
   cat > "$STAGE/post-fs-data.sh" <<'PFD'
 #!/system/bin/sh
-# Monta las configs de cámara modificadas encima de las de /odm (fichero a fichero).
+# Runs before the module is mounted.
 MODDIR=${0%/*}
 LOG="$MODDIR/postfs.log"
 {
   date
+
+  # 1) Layout self-heal.
+  # Some installers (ksud 1.8.x) move system/<part> to <part>/ in the module root and leave
+  # symlinks in system/. The built-in mounter only mounts real directories under system/,
+  # so nothing would be mounted (the camera would not even appear as installed).
+  for part in odm product system_ext; do
+    if [ -L "$MODDIR/system/$part" ] && [ -d "$MODDIR/$part" ] && [ ! -L "$MODDIR/$part" ]; then
+      if rm "$MODDIR/system/$part" && mv "$MODDIR/$part" "$MODDIR/system/$part"; then
+        echo "layout: moved $part back into system/"
+        case "$part" in product|system_ext) ln -s "./system/$part" "$MODDIR/$part" ;; esac
+      else
+        echo "layout: FAILED to fix $part"
+      fi
+    fi
+  done
+
+  # 2) Bind-mount the patched camera configs over /odm, file by file.
   for pair in "payload/odm_config:/odm/etc/camera/config" "payload/odm_camera:/odm/etc/camera"; do
     for src in "$MODDIR"/${pair%%:*}/*; do
       [ -f "$src" ] || continue
       dst="${pair#*:}/$(basename "$src")"
-      if [ ! -f "$dst" ]; then echo "no existe $dst, se omite"; continue; fi
+      if [ ! -f "$dst" ]; then echo "missing $dst, skipped"; continue; fi
       chcon --reference="$dst" "$src" 2>&1
       chmod 644 "$src"
       umount "$dst" 2>/dev/null
-      if mount --bind "$src" "$dst"; then echo "montado $dst"; else echo "FALLO al montar $dst"; fi
+      if mount --bind "$src" "$dst"; then echo "mounted $dst"; else echo "FAILED to mount $dst"; fi
     done
   done
+
+  # 4) Camera runtime directories (APS alog / vendor RUS) that the stock OPlus init scripts create.
+  for d in /data/vendor/cam_alog /data/vendor/camera_rus; do
+    if [ ! -d "$d" ]; then
+      mkdir -p "$d" && chown camera:camera "$d" && chmod 0777 "$d"
+      chcon --reference=/data/vendor/camera_process "$d" 2>&1
+      echo "created $d"
+    fi
+  done
+  d=/data/system/camera_rus
+  if [ ! -d "$d" ]; then
+    mkdir -p "$d" && chown cameraserver:cameraserver "$d" && chmod 0777 "$d"
+    chcon --reference=/data/system "$d" 2>&1
+    echo "created $d"
+  fi
+
+  # 3) Keep KernelSU from unmounting modules for apps (otherwise Settings/SystemUI see an empty APK).
+  KSUD=/data/adb/ksud; [ -x "$KSUD" ] || KSUD=ksud
+  "$KSUD" feature set kernel_umount 0
 } >> "$LOG" 2>&1
 PFD
-fi
+}
 
 XML="$STAGE/system/product/etc/permissions/com.oplus.camera.unit.sdk_product.xml"
 if [ -f "$XML" ]; then
@@ -284,6 +321,27 @@ while [ "$i" -lt "${#Q[@]}" ]; do
 done
 echo "   faltantes con copia en el firmware: $nmiss | copiadas al módulo: $ncopy"
 [ -n "$DEVLIBS" ] || echo "   (sin --device-libs no puedo saber qué trae ya tu ROM; ignoradas $nskip no localizadas)"
+
+# Libraries the camera loads at run time (dlopen/JNI), so the DT_NEEDED scan above cannot see them.
+# They live in /system_ext/lib64 of the OxygenOS firmware and are missing on AOSP ROMs; without them
+# some modes (e.g. Macro) do not save the photo.
+RUNTIME_EXT_LIBS="libsuperNight.oplus.so liboplusheifwriter.so libapssuspend-jni.oplus.so
+libAPSClient-cmd-jni-extension.oplus.so libOplusStringJNI-extension.oplus.so
+vendor.oplus.hardware.cameraMDM@1.0.so vendor.oplus.hardware.cameraextension-V1-ndk.so
+vendor.oplus.hardware.sendextcamcmd-V2-ndk.so"
+nrt=0
+for lib in $RUNTIME_EXT_LIBS; do
+  if [ -n "$DEVLIBS" ] && grep -qF "/$lib" "$DEVLIBS"; then
+    echo "   $lib already in your ROM"; continue
+  fi
+  src="$(find "$EXT" -type f -name "$lib" -path '*system_ext/lib64*' 2>/dev/null | head -1)"
+  if [ -n "$src" ]; then
+    put "$src" system/system_ext/lib64 && nrt=$((nrt+1)) && echo "   $lib -> system/system_ext/lib64"
+  else
+    echo "   WARNING: $lib not found in the extracted firmware"
+  fi
+done
+echo "   runtime-loaded system_ext libraries added: $nrt"
 
 echo "== 7. Ficheros del módulo =="
 cat > "$STAGE/module.prop" <<EOF

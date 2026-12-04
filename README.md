@@ -1,6 +1,6 @@
 # oplus-camera-port
 
-KernelSU / ReSukiSU module (Hybrid Mount compatible) that ports the stock OnePlus camera
+KernelSU / ReSukiSU / FinaSU module (Hybrid Mount compatible) that ports the stock OnePlus camera
 (`com.oplus.camera`, firmware CPH2449 / OxygenOS 16.0.5.1301) to a OnePlus 11 (OP594DL1)
 running crDroid / AlphaDroid (Android 17).
 
@@ -16,7 +16,8 @@ and the patches; you extract the proprietary files from your own firmware.
 | Super-steady video (ultra stabilization) | Works from 0.6x up to 2x (needs the patched APK + the hook module), see below |
 | Live Photo | Broken (native SIGSEGV in the APS) |
 | Portrait | Pending (HAL `configure_streams -38` on camera 5) |
-| Night mode | Tried, dropped (the app freezes) |
+| Macro | Works (needs the runtime-loaded `system_ext` libraries and camera data directories the module now adds) |
+| Night mode | Not working: the shot is taken but the APS finds no `captureAlgoTriggerMode`, nothing is saved and the HAL stalls; enabling more APS algorithms makes normal photos hang or crashes the HAL |
 
 ## Tools (`tools/`)
 - `build_module.sh` - builds the module zip from the extracted firmware.
@@ -62,6 +63,20 @@ main camera's in-sensor crop and has no lens to switch to. Adding the tele camer
   of the APK. The module runs `ksud feature set kernel_umount 0` in `post-fs-data.sh` on every boot
   (`ksud feature save` alone did not survive reboots). Per-app alternative: turn off "Umount modules" for
   `com.oplus.camera`, Settings, SystemUI and your launcher.
+- **Camera is not installed at all after flashing the zip (`pm list packages com.oplus.camera` is empty).** Seen with
+  `ksud` 1.8.2: the installer moves `system/odm`, `system/product` and `system/system_ext` to the module root and
+  leaves symlinks in `system/`, and the built-in mounter then mounts nothing. `post-fs-data.sh` now puts the
+  directories back into `system/` before the mount. If you hit this with an older module version, run once in a
+  root shell: `cd /data/adb/modules/oplus_camera_port && rm system/odm system/product system/system_ext &&
+  mv odm product system_ext system/` and reboot.
+- **Zygisk Next ("Denylist Policy: Unmount Only") hides the module from third-party apps, including your launcher.**
+  The camera itself opens and saves photos, but the launcher shows the generic robot icon and the class name
+  `com.oplus.camera.Camera`, because it sees a 0-byte placeholder instead of the APK. This is a one-time manual step
+  (`ksud` 1.8.2 has no command to set per-app umount): in your root manager app (FinaSU / ReSukiSU), open your launcher's profile and turn
+  off **Umount modules**, then force-stop the launcher. Do the same for SystemUI and Settings if their icon is
+  wrong. Check with `adb shell su -c "ls -l /proc/$(pidof PACKAGE)/root/product/app/OplusCamera"` (CMD), replacing
+  `PACKAGE` with the launcher package (e.g. `com.teslacoilsw.launcher`): the APK must show 134473924 bytes, not 0.
+  Zygisk Next and Vector can stay enabled with "Unmount Only"; any new launcher you install needs the same switch.
 - Camera config files are bind-mounted from `payload/` by `post-fs-data.sh` (the installer drops `system/odm/etc`).
   To change one live, write into the module copy with `cat new > file` (keeps the inode), then restart
   `vendor.qti.camera.provider-service_64`.
