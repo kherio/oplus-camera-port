@@ -51,11 +51,10 @@ dumpsys media.camera | grep -A1 "android.control.zoomRatioRange (1002e)" | grep 
 The stock app only offers 0.6x/1x with super-steady video (mode `0x8028`, 1080p 60 fps, single camera).
 To use it beyond 1x:
 - APK: `force_true.py ... 'Lm5/e;->c()Z'` (`func_sat_tele_suit_with_super_eis`).
-- The companion hook module forces the pinch gesture on (`jg.b2.h()`) and limits the zoom bar (see the hook's README for the current cap).
-
-Measured on device: stabilization stays active up to 5x. An earlier investigation (before the current
-configs) saw the request keep `zoomRatio = 1.0` above 2x, with the mode limited to the main camera's in-sensor
-crop; the exact reason the 5x range works now has not been traced.
+- The companion hook module (v0.32 or later) forces the pinch gesture on, keeps the zoom limit at 5x and fixes the
+  app's zoom mapping, which returned 1.0 from 2x up in this mode (the preview was restarted with `zoomRatio = 1.0`
+  and every later zoom change was ignored). With that fix the zoom ratio reaches the camera HAL up to 5x, also
+  while recording; the video is saved. Details in the hook's README.
 
 ## Known pitfalls
 - **Camera shows a generic name/icon, or does not open after the package was re-registered.** KernelSU's
