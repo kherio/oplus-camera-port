@@ -14,10 +14,23 @@ and the patches; you extract the proprietary files from your own firmware.
 | Zoom up to 70x | Works (tested in photo mode) |
 | Slow motion | Works with the companion LSPosed module [oplus-camera-hfr-hook](https://github.com/kherio/oplus-camera-hfr-hook) |
 | Super-steady video (ultra stabilization) | Works from 0.6x up to 5x, measured on a OnePlus 11 (needs the patched APK + the hook module), see below |
-| Live Photo | Broken (native SIGSEGV in the APS) |
+| Live Photo | Not working: the app calls `android.media.ImageReader.nativeGetConsumer`, which only OxygenOS' framework has (see below) |
 | Portrait | Pending (HAL `configure_streams -38` on camera 5) |
 | Macro | Works (needs the runtime-loaded `system_ext` libraries and camera data directories the module now adds) |
-| Night mode | Not working: the shot is taken but the APS finds no `captureAlgoTriggerMode`, nothing is saved and the HAL stalls; enabling more APS algorithms makes normal photos hang or crashes the HAL |
+| Night mode | Not working: the shot is taken but nothing is saved and the camera stalls (see below) |
+
+## Modes that do not work, and why
+Findings from logcat on a OnePlus 11 (crDroid, OxygenOS 16 camera). They are limits of the ROM or the vendor stack, not of a missing file in this module.
+
+**Night mode.** The failure comes in layers:
+1. With the module as shipped, the APS finds no capture algorithm (`getCaptureAlgoTriggerMode(): not found captureAlgoTriggerMode`, `can't find pipeline: pfV1Module`), so no JPEG is produced. Setting `ro.oplus.camera.defercap.support=1` and `ro.oplus.camera.defercap.all.quick.visible.support=1` (set by the OxygenOS/Resurrected build) makes that error go away.
+2. After that, the camera HAL aborts: `libcamxfdengine.so` (face detection) triggers an integer add overflow, and `camera.qcom.so` is built with UBSan in abort mode (`__ubsan_handle_add_overflow_minimal_abort`). Turning those handlers into a plain `return` stops the abort.
+3. The camera then stalls instead: ArcSoft SAT logs `GetLDCGridData: [ARC_SAT] LDCGridData is NULL`, and the EVA block fails with `PackIcaGrid: Assertion failed: transformDefinedOn.heightLines > 0`. Requests never complete (`In-flight list too large`).
+Enabling more algorithms in `oplus_camera_algo_switch_config` does not help: with `turbo_hdr`, `superphoto` and `yuvsr` on, normal photos hang as well. `libAlgoProcess.so`, `distortionParams.bin` and `arcsat_fusion.config` are identical to Resurrected Remix, where the mode works, so the missing piece is somewhere else (where the HAL gets the LDC grid is not known yet).
+
+**Live Photo.** `OCAM_LivePhotoPresenter: attachImageBufferToBufferQueue failed`, caused by `NoSuchMethodException: android.media.ImageReader.nativeGetConsumer`. That method exists only in OxygenOS' framework; a module cannot add it.
+
+**Portrait.** The HAL rejects the stream configuration (`configure_streams -38` on camera 5). Not analysed further.
 
 ## Tools (`tools/`)
 - `build_module.sh` - builds the module zip from the extracted firmware.
