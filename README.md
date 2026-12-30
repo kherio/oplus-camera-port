@@ -45,6 +45,21 @@ To change a flag use `tools/make_algo_config.py` (it decrypts the config with th
 python3 tools/make_algo_config.py libOplusSecurity.so oplus_camera_algo_switch_config -o new_config --mode common --ids 1 --off aps_algo_face_rectify
 ```
 
+## Image quality options still to verify
+
+None of these needs changes to the HAL or the algorithms, so the risk of a hang is low. They are **not tested yet**; the table says what the camera HAL of the OnePlus 11 advertises (from `dumpsys media.camera`, cameras 0 and 5), not what the app does with it.
+
+| # | Check | What the HAL advertises | How to verify |
+|---|---|---|---|
+| 1 | 50 MP photo | Sensor IMX890 (QCFA, full mode 8192x6144), but standard JPEG/YUV/RAW outputs stop at 4096x3072 (12.6 MP) | Look for a "50MP" / high-resolution switch in Photo mode or settings; check the size in the gallery details |
+| 2 | RAW in Pro mode | `RAW`, RAW10/12/16 at 4096x3072; vendor tags `com.oplus.custom.raw.size` list 8192x6144 and 8000x6000 | Turn on RAW / RAW+ in Pro mode; a `.dng` must be saved next to the JPEG; note its size |
+| 3 | 10-bit and high-fps video | `DYNAMIC_RANGE_TEN_BIT`, P010 output, video HDR modes 0-4; high-speed 1080p 120/240, 720p up to 240, 4K 60/120 | Record 10 s in each quality the app offers (4K 30/60, 1080p 60, HDR / 10-bit / Dolby Vision, HEVC); note which ones are saved and which hang |
+| 4 | HEIF / HEIC | `HEICEnabled=1`, `android.heic.info.supported`, but the app-side `libHeifEncoderWrapper.so` is missing | Pick HEIF in the settings and take a photo; if it fails, it is not saved |
+| 5 | Real telephoto lenses | Logical camera 5 with physical cameras 2, 3 and 4 | Same scene at 1x, 2x, 3x and 6x in Photo mode; real lenses should keep more detail than a digital crop |
+| 6 | Macro | Works | Compare a close-up in Macro with the same shot in Photo |
+
+For any item that fails, clear the log first (`logcat -c`), repeat the action, then dump it (`logcat -d`) and look for `Fatal signal`, `Function not implemented (-38)` or `killCameraProcess`.
+
 ## Tools (`tools/`)
 - `build_module.sh` - builds the module zip from the extracted firmware.
 - `patch_apk.py` / `dex_rename.py` - dex patches for the APK (`--max-zoom N` sets the app's zoom cap).
