@@ -32,6 +32,19 @@ Enabling more algorithms in `oplus_camera_algo_switch_config` does not help: wit
 
 **Portrait.** The HAL rejects the stream configuration (`configure_streams -38` on camera 5). Not analysed further.
 
+## Front camera and the APS algorithms
+
+The front camera runs the APS algorithms listed for `common` / entity `id 1` in `oplus_camera_algo_switch_config`. Two findings from on-device tests:
+
+- **`face_rectify` can crash the camera app.** On 0.6.2, taking selfies sometimes ended with `SIGSEGV` (null read, fault address `0x28`) in `OcamFaceRectifyV3::faceDetectProcess` (`libAlgoInterface.so`), called from `APSCaptureModeManager::workRoutine` in `libAlgoProcess.so`. The cause of the null pointer is not known (a face detector result that is not checked is only a guess). With `face_rectify` turned off for the front camera, 7 consecutive selfies were saved without a crash. That is good evidence, not proof. The trade-off is that selfies lose the face distortion correction at the edges of the frame.
+- **Do not turn on the multi-frame algorithms for the front camera.** With `blurless`, `turbo_hdr` and `merge_hdr` on (and also with only `ai_deblur` and `portrait_supernight` added), the shutter sends a 9-frame bracketed request (`captureType:17`, `bUseAEBracketing:1`) and the HAL answers `process_capture_request ... Function not implemented (-38)`. The camera app then kills itself (`The app may have received a hal error, camera app will kill self`). It is the same `-38` seen in Portrait and, most likely, in Night.
+
+To change a flag use `tools/make_algo_config.py` (it decrypts the config with the device's own `libOplusSecurity.so`, edits it and encrypts it again, then checks the result):
+
+```
+python3 tools/make_algo_config.py libOplusSecurity.so oplus_camera_algo_switch_config -o new_config --mode common --ids 1 --off aps_algo_face_rectify
+```
+
 ## Tools (`tools/`)
 - `build_module.sh` - builds the module zip from the extracted firmware.
 - `patch_apk.py` / `dex_rename.py` - dex patches for the APK (`--max-zoom N` sets the app's zoom cap).
